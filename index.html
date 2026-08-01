@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>買物メモ</title>
+
+<!-- iOSでホーム画面に追加した時にアプリらしく動かすための設定 -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="買物メモ" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#2B2B26" />
+
+<!-- ホーム画面アイコン(SVGをdata URIでインライン化) -->
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' fill='%232B2B26'/%3E%3Ctext x='90' y='112' font-size='90' text-anchor='middle' fill='%23FAF7EF' font-family='sans-serif'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' fill='%232B2B26'/%3E%3Ctext x='90' y='112' font-size='90' text-anchor='middle' fill='%23FAF7EF' font-family='sans-serif'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet" />
+
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: #DCD7C9; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px;
+    padding-top: max(32px, env(safe-area-inset-top));
+    padding-bottom: max(32px, env(safe-area-inset-bottom));
+    font-family: 'Courier New', monospace;
+  }
+  .receipt-font { font-family: 'Space Mono', 'Courier New', monospace; }
+  .jp-font { font-family: 'Zen Kaku Gothic New', sans-serif; }
+  input:focus, button:focus-visible { outline: 2px solid #4A7C59; outline-offset: 2px; }
+  ::placeholder { color: #B5AF9E; }
+  button { font-family: inherit; }
+
+  .card {
+    width: 100%;
+    max-width: 420px;
+    background: #FAF7EF;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.18);
+    position: relative;
+    padding-bottom: 24px;
+  }
+  .torn { width: 100%; height: 14px; display: block; fill: #DCD7C9; }
+
+  .header {
+    padding: 20px 28px 12px;
+    text-align: center;
+    border-bottom: 1px dashed #C9C2AE;
+  }
+  .header .title { font-size: 20px; font-weight: 700; letter-spacing: 4px; color: #2B2B26; }
+  .header .date { font-size: 11px; color: #8B8680; margin-top: 6px; letter-spacing: 1px; }
+
+  .add-area { padding: 16px 24px 8px; display: flex; flex-direction: column; gap: 10px; }
+  .add-row { display: flex; gap: 8px; }
+  .add-row input {
+    flex: 1;
+    border: 1px solid #D8D2C0;
+    background: #fff;
+    padding: 10px 12px;
+    font-size: 14px;
+    color: #2B2B26;
+  }
+  .add-btn {
+    width: 42px;
+    background: #2B2B26;
+    color: #FAF7EF;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+  }
+  .cat-row { display: flex; gap: 6px; }
+  .cat-btn {
+    flex: 1;
+    padding: 6px 4px;
+    font-size: 12px;
+    cursor: pointer;
+    border: 1px solid #D8D2C0;
+    background: #fff;
+    color: #6B6659;
+  }
+  .cat-btn.active { color: #fff; font-weight: 700; }
+
+  .list-area { padding: 12px 24px 0; }
+  .empty {
+    text-align: center;
+    color: #B5AF9E;
+    font-size: 13px;
+    padding: 32px 0;
+    border-top: 1px dashed #E3DECD;
+    margin-top: 8px;
+  }
+  .list-top { border-top: 1px dashed #E3DECD; margin-top: 4px; }
+
+  .item-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px dashed #E3DECD;
+  }
+  .item-row.done { opacity: 0.5; }
+  .check {
+    width: 22px; height: 22px; flex-shrink: 0;
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .check svg { display: none; }
+  .check.checked svg { display: block; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .item-name { flex: 1; font-size: 14px; color: #2B2B26; }
+  .item-row.done .item-name { color: #8B8680; text-decoration: line-through; }
+  .qty-controls { display: flex; align-items: center; gap: 6px; }
+  .qty-btn {
+    width: 20px; height: 20px;
+    border: 1px solid #D8D2C0;
+    background: #fff;
+    color: #6B6659;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .qty-val { font-size: 13px; min-width: 14px; text-align: center; color: #2B2B26; }
+  .del-btn {
+    background: none; border: none;
+    color: #C9A08A; cursor: pointer;
+    display: flex; padding: 2px;
+  }
+
+  .footer {
+    margin: 16px 24px 0;
+    padding-top: 12px;
+    border-top: 1px solid #2B2B26;
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #2B2B26;
+  }
+  .clear-done {
+    padding: 12px 24px 0;
+    text-align: center;
+  }
+  .clear-done button {
+    background: none; border: none;
+    color: #B5533C; font-size: 12px;
+    cursor: pointer; text-decoration: underline;
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <svg class="torn" viewBox="0 0 420 14" preserveAspectRatio="none">
+    <polygon points="0,14 0,0 14,10 28,2 42,12 56,3 70,11 84,1 98,9 112,4 126,13 140,2 154,10 168,3 182,12 196,1 210,9 224,4 238,13 252,2 266,10 280,3 294,12 308,1 322,9 336,4 350,13 364,2 378,10 392,3 406,12 420,4 420,14" />
+  </svg>
+
+  <div class="header jp-font">
+    <div class="title">買 物 メ モ</div>
+    <div class="date receipt-font" id="dateStr"></div>
+  </div>
+
+  <div class="add-area">
+    <div class="add-row">
+      <input type="text" id="itemInput" class="jp-font" placeholder="品物を入力..." />
+      <button class="add-btn" id="addBtn" aria-label="追加">＋</button>
+    </div>
+    <div class="cat-row jp-font" id="catRow"></div>
+  </div>
+
+  <div class="list-area" id="listArea"></div>
+
+  <div class="footer receipt-font">
+    <span>ITEMS REMAINING</span>
+    <span id="remainingCount" style="font-weight:700;">0</span>
+  </div>
+
+  <div class="clear-done jp-font" id="clearDoneArea"></div>
+</div>
+
+<script>
+  const CATEGORIES = [
+    { id: "food", label: "食品", color: "#4A7C59" },
+    { id: "daily", label: "日用品", color: "#3E6B8A" },
+    { id: "other", label: "その他", color: "#8B6F4E" },
+  ];
+  const STORAGE_KEY = "shopping-items-v1";
+
+  let items = [];
+  let currentCategory = "food";
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      items = raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      items = [];
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch (e) {
+      console.error("保存に失敗しました", e);
+    }
+  }
+
+  function catOf(id) {
+    return CATEGORIES.find((c) => c.id === id);
+  }
+
+  function renderDate() {
+    const now = new Date();
+    const dateStr = now.toLocaleDateString("ja-JP", {
+      year: "numeric", month: "2-digit", day: "2-digit", weekday: "short",
+    });
+    const timeStr = now.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+    document.getElementById("dateStr").textContent = dateStr + " " + timeStr;
+  }
+
+  function renderCategoryButtons() {
+    const row = document.getElementById("catRow");
+    row.innerHTML = "";
+    CATEGORIES.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.className = "cat-btn" + (c.id === currentCategory ? " active" : "");
+      btn.textContent = c.label;
+      if (c.id === currentCategory) {
+        btn.style.background = c.color;
+        btn.style.borderColor = c.color;
+      }
+      btn.addEventListener("click", () => {
+        currentCategory = c.id;
+        renderCategoryButtons();
+      });
+      row.appendChild(btn);
+    });
+  }
+
+  function makeItemRow(it) {
+    const cat = catOf(it.category);
+    const row = document.createElement("div");
+    row.className = "item-row" + (it.done ? " done" : "");
+
+    const check = document.createElement("button");
+    check.className = "check" + (it.done ? " checked" : "");
+    check.setAttribute("aria-label", it.done ? "未完了に戻す" : "完了にする");
+    check.style.border = "2px solid " + (cat ? cat.color : "#8B8680");
+    if (it.done) check.style.background = cat ? cat.color : "#8B8680";
+    check.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    check.addEventListener("click", () => {
+      it.done = !it.done;
+      save();
+      render();
+    });
+    row.appendChild(check);
+
+    if (!it.done) {
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = cat ? cat.color : "#8B8680";
+      row.appendChild(dot);
+    }
+
+    const name = document.createElement("span");
+    name.className = "item-name jp-font";
+    name.textContent = it.done ? it.name + " × " + it.qty : it.name;
+    row.appendChild(name);
+
+    if (!it.done) {
+      const qtyWrap = document.createElement("div");
+      qtyWrap.className = "qty-controls";
+
+      const minus = document.createElement("button");
+      minus.className = "qty-btn";
+      minus.textContent = "−";
+      minus.addEventListener("click", () => {
+        it.qty = Math.max(1, it.qty - 1);
+        save();
+        render();
+      });
+
+      const qtyVal = document.createElement("span");
+      qtyVal.className = "qty-val receipt-font";
+      qtyVal.textContent = it.qty;
+
+      const plus = document.createElement("button");
+      plus.className = "qty-btn";
+      plus.textContent = "＋";
+      plus.addEventListener("click", () => {
+        it.qty = it.qty + 1;
+        save();
+        render();
+      });
+
+      qtyWrap.appendChild(minus);
+      qtyWrap.appendChild(qtyVal);
+      qtyWrap.appendChild(plus);
+      row.appendChild(qtyWrap);
+    }
+
+    const del = document.createElement("button");
+    del.className = "del-btn";
+    del.setAttribute("aria-label", "削除");
+    del.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+    del.addEventListener("click", () => {
+      items = items.filter((x) => x.id !== it.id);
+      save();
+      render();
+    });
+    row.appendChild(del);
+
+    return row;
+  }
+
+  function render() {
+    const listArea = document.getElementById("listArea");
+    listArea.innerHTML = "";
+
+    const remaining = items.filter((it) => !it.done);
+    const done = items.filter((it) => it.done);
+
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty jp-font";
+      empty.textContent = "リストは空です。上から品物を追加してください。";
+      listArea.appendChild(empty);
+    }
+
+    if (remaining.length > 0) {
+      const wrap = document.createElement("div");
+      wrap.className = "list-top";
+      remaining.forEach((it) => wrap.appendChild(makeItemRow(it)));
+      listArea.appendChild(wrap);
+    }
+
+    if (done.length > 0) {
+      const wrap = document.createElement("div");
+      wrap.style.marginTop = "4px";
+      done.forEach((it) => wrap.appendChild(makeItemRow(it)));
+      listArea.appendChild(wrap);
+    }
+
+    document.getElementById("remainingCount").textContent = remaining.length;
+
+    const clearArea = document.getElementById("clearDoneArea");
+    clearArea.innerHTML = "";
+    if (done.length > 0) {
+      const btn = document.createElement("button");
+      btn.textContent = "完了済みを削除する（" + done.length + "件）";
+      btn.addEventListener("click", () => {
+        items = items.filter((it) => !it.done);
+        save();
+        render();
+      });
+      clearArea.appendChild(btn);
+    }
+  }
+
+  function addItem() {
+    const input = document.getElementById("itemInput");
+    const trimmed = input.value.trim();
+    if (!trimmed) return;
+    items.push({ id: uid(), name: trimmed, category: currentCategory, done: false, qty: 1 });
+    input.value = "";
+    save();
+    render();
+    input.focus();
+  }
+
+  document.getElementById("addBtn").addEventListener("click", addItem);
+  document.getElementById("itemInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addItem();
+  });
+
+  load();
+  renderDate();
+  renderCategoryButtons();
+  render();
+  setInterval(renderDate, 60000);
+</script>
+</body>
+</html>
