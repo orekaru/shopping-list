@@ -5,19 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
 <title>買物メモ</title>
 
-<!-- iOSでホーム画面に追加した時にアプリらしく動かすための設定 -->
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="買物メモ" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="theme-color" content="#2B2B26" />
 
-<!-- ホーム画面アイコン(SVGをdata URIでインライン化) -->
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' fill='%232B2B26'/%3E%3Ctext x='90' y='112' font-size='90' text-anchor='middle' fill='%23FAF7EF' font-family='sans-serif'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' fill='%232B2B26'/%3E%3Ctext x='90' y='112' font-size='90' text-anchor='middle' fill='%23FAF7EF' font-family='sans-serif'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -77,10 +76,17 @@
     cursor: pointer;
     font-size: 20px;
   }
-  .cat-row { display: flex; gap: 6px; }
+
+  .tab-hint {
+    font-size: 10px;
+    color: #B5AF9E;
+    padding: 0 24px;
+    margin-top: 2px;
+  }
+  .cat-row { display: flex; gap: 6px; padding: 0 24px; }
   .cat-btn {
     flex: 1;
-    padding: 6px 4px;
+    padding: 7px 4px;
     font-size: 12px;
     cursor: pointer;
     border: 1px solid #D8D2C0;
@@ -103,11 +109,27 @@
   .item-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     padding: 10px 0;
     border-bottom: 1px dashed #E3DECD;
+    background: #FAF7EF;
   }
   .item-row.done { opacity: 0.5; }
+  .item-row.sortable-ghost { opacity: 0.2; }
+  .item-row.sortable-chosen { background: #F1EBDC; }
+
+  .drag-handle {
+    flex-shrink: 0;
+    width: 18px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #C9C2AE;
+    cursor: grab;
+    touch-action: none;
+  }
+
   .check {
     width: 22px; height: 22px; flex-shrink: 0;
     border-radius: 4px;
@@ -118,7 +140,7 @@
   .check svg { display: none; }
   .check.checked svg { display: block; }
   .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-  .item-name { flex: 1; font-size: 14px; color: #2B2B26; }
+  .item-name { flex: 1; font-size: 14px; color: #2B2B26; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item-row.done .item-name { color: #8B8680; text-decoration: line-through; }
   .qty-controls { display: flex; align-items: center; gap: 6px; }
   .qty-btn {
@@ -135,6 +157,7 @@
     background: none; border: none;
     color: #C9A08A; cursor: pointer;
     display: flex; padding: 2px;
+    flex-shrink: 0;
   }
 
   .footer {
@@ -175,6 +198,7 @@
       <button class="add-btn" id="addBtn" aria-label="追加">＋</button>
     </div>
     <div class="cat-row jp-font" id="catRow"></div>
+    <div class="tab-hint jp-font">タブでカテゴリの絞り込みと、追加する品物のカテゴリを選べます</div>
   </div>
 
   <div class="list-area" id="listArea"></div>
@@ -193,10 +217,15 @@
     { id: "daily", label: "日用品", color: "#3E6B8A" },
     { id: "other", label: "その他", color: "#8B6F4E" },
   ];
+  const ALL_TAB = { id: "all", label: "すべて", color: "#2B2B26" };
+  const TABS = [ALL_TAB, ...CATEGORIES];
   const STORAGE_KEY = "shopping-items-v1";
 
   let items = [];
-  let currentCategory = "food";
+  let activeTab = "all";      // どのカテゴリを表示するか
+  let addCategory = "food";   // 新しい品物を追加するときのカテゴリ
+  let remainingSortable = null;
+  let doneSortable = null;
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -235,26 +264,39 @@
   function renderCategoryButtons() {
     const row = document.getElementById("catRow");
     row.innerHTML = "";
-    CATEGORIES.forEach((c) => {
+    TABS.forEach((c) => {
       const btn = document.createElement("button");
-      btn.className = "cat-btn" + (c.id === currentCategory ? " active" : "");
+      const isActive = c.id === activeTab;
+      btn.className = "cat-btn" + (isActive ? " active" : "");
       btn.textContent = c.label;
-      if (c.id === currentCategory) {
+      if (isActive) {
         btn.style.background = c.color;
         btn.style.borderColor = c.color;
       }
       btn.addEventListener("click", () => {
-        currentCategory = c.id;
+        activeTab = c.id;
+        if (c.id !== "all") addCategory = c.id; // 具体的なカテゴリを選んだら追加先もそれにする
         renderCategoryButtons();
+        render();
       });
       row.appendChild(btn);
     });
+  }
+
+  function matchesTab(it) {
+    return activeTab === "all" || it.category === activeTab;
   }
 
   function makeItemRow(it) {
     const cat = catOf(it.category);
     const row = document.createElement("div");
     row.className = "item-row" + (it.done ? " done" : "");
+    row.dataset.id = it.id;
+
+    const handle = document.createElement("div");
+    handle.className = "drag-handle";
+    handle.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg>';
+    row.appendChild(handle);
 
     const check = document.createElement("button");
     check.className = "check" + (it.done ? " checked" : "");
@@ -327,17 +369,45 @@
     return row;
   }
 
+  // 表示中(フィルタ後)の並び替え結果を、元のitems配列の該当スロットに書き戻す
+  function applyReorder(newIdOrderVisible, matchFn) {
+    const itemById = {};
+    items.forEach((it) => { itemById[it.id] = it; });
+    const queue = newIdOrderVisible.slice();
+    items = items.map((it) => (matchFn(it) ? itemById[queue.shift()] : it));
+    save();
+  }
+
+  function attachSortable(container, matchFn) {
+    return new Sortable(container, {
+      animation: 150,
+      handle: ".drag-handle",
+      ghostClass: "sortable-ghost",
+      chosenClass: "sortable-chosen",
+      onEnd: () => {
+        const newOrder = Array.from(container.children).map((el) => el.dataset.id);
+        applyReorder(newOrder, matchFn);
+        render();
+      },
+    });
+  }
+
   function render() {
     const listArea = document.getElementById("listArea");
     listArea.innerHTML = "";
+    if (remainingSortable) { remainingSortable.destroy(); remainingSortable = null; }
+    if (doneSortable) { doneSortable.destroy(); doneSortable = null; }
 
-    const remaining = items.filter((it) => !it.done);
-    const done = items.filter((it) => it.done);
+    const visible = items.filter(matchesTab);
+    const remaining = visible.filter((it) => !it.done);
+    const done = visible.filter((it) => it.done);
 
-    if (items.length === 0) {
+    if (visible.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty jp-font";
-      empty.textContent = "リストは空です。上から品物を追加してください。";
+      empty.textContent = items.length === 0
+        ? "リストは空です。上から品物を追加してください。"
+        : "このカテゴリの品物はありません。";
       listArea.appendChild(empty);
     }
 
@@ -346,6 +416,10 @@
       wrap.className = "list-top";
       remaining.forEach((it) => wrap.appendChild(makeItemRow(it)));
       listArea.appendChild(wrap);
+      remainingSortable = attachSortable(
+        wrap,
+        (it) => !it.done && matchesTab(it)
+      );
     }
 
     if (done.length > 0) {
@@ -353,6 +427,10 @@
       wrap.style.marginTop = "4px";
       done.forEach((it) => wrap.appendChild(makeItemRow(it)));
       listArea.appendChild(wrap);
+      doneSortable = attachSortable(
+        wrap,
+        (it) => it.done && matchesTab(it)
+      );
     }
 
     document.getElementById("remainingCount").textContent = remaining.length;
@@ -363,7 +441,8 @@
       const btn = document.createElement("button");
       btn.textContent = "完了済みを削除する（" + done.length + "件）";
       btn.addEventListener("click", () => {
-        items = items.filter((it) => !it.done);
+        const doneIds = new Set(done.map((it) => it.id));
+        items = items.filter((it) => !doneIds.has(it.id));
         save();
         render();
       });
@@ -375,7 +454,7 @@
     const input = document.getElementById("itemInput");
     const trimmed = input.value.trim();
     if (!trimmed) return;
-    items.push({ id: uid(), name: trimmed, category: currentCategory, done: false, qty: 1 });
+    items.push({ id: uid(), name: trimmed, category: addCategory, done: false, qty: 1 });
     input.value = "";
     save();
     render();
